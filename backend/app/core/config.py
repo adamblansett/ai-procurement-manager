@@ -48,6 +48,18 @@ class Settings(BaseSettings):
     embedding_provider: str = "deterministic"
     embedding_dimensions: int = 384
     redis_url: str = "redis://redis:6379/0"
+    celery_broker_url: str = "redis://redis:6379/0"
+    celery_result_backend: str = "redis://redis:6379/1"
+    task_execution_mode: Literal["inline", "celery"] = "inline"
+    celery_task_always_eager: bool = True
+    benchmark_stale_days: int = 90
+    po_approval_sla_hours: int = 48
+
+    finance_ops_handoff_url: str = ""
+    workforce_handoff_signing_secret: str = "dev-workforce-handoff-secret-change-me-32b"
+    workforce_handoff_timeout_seconds: float = 10.0
+    handoff_allow_private_networks: bool = False
+
     alert_webhook_url: str = ""
     otel_enabled: bool = False
 

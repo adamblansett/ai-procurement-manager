@@ -1,0 +1,99 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://ai-workforce-platform.dev/contracts/procurement_po_approved.v1.json",
+  "title": "Procurement PO Approved Event (v1)",
+  "description": "Signed inter-agent handoff contract from ai-procurement-manager to ai-finance-ops for accounts payable booking.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "event_type",
+    "delivery_id",
+    "correlation_id",
+    "source_agent",
+    "target_agent",
+    "occurred_at",
+    "payload"
+  ],
+  "properties": {
+    "schema_version": {
+      "const": "1.0"
+    },
+    "event_type": {
+      "const": "procurement.po.approved.v1"
+    },
+    "delivery_id": {
+      "type": "string",
+      "minLength": 8,
+      "maxLength": 128
+    },
+    "correlation_id": {
+      "type": "string",
+      "minLength": 4,
+      "maxLength": 128
+    },
+    "source_agent": {
+      "const": "ai-procurement-manager"
+    },
+    "target_agent": {
+      "const": "ai-finance-ops"
+    },
+    "occurred_at": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "approval": {
+      "type": ["object", "null"],
+      "additionalProperties": false,
+      "required": ["approver_id", "approver_role", "approved_at", "ticket_id"],
+      "properties": {
+        "approver_id": { "type": "string", "minLength": 2 },
+        "approver_role": { "type": "string", "minLength": 2 },
+        "approved_at": { "type": "string", "format": "date-time" },
+        "ticket_id": { "type": "string", "minLength": 3 },
+        "rationale": { "type": "string" }
+      }
+    },
+    "payload": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "po_number",
+        "vendor_id",
+        "vendor_name",
+        "cost_center",
+        "currency",
+        "amount_usd",
+        "requester_id",
+        "line_items",
+        "payment_terms"
+      ],
+      "properties": {
+        "po_number": { "type": "string", "pattern": "^PO-[0-9]{4,10}$" },
+        "vendor_id": { "type": "string", "minLength": 3 },
+        "vendor_name": { "type": "string", "minLength": 2 },
+        "cost_center": { "type": "string", "minLength": 2 },
+        "currency": { "type": "string", "enum": ["USD", "EUR", "GBP"] },
+        "amount_usd": { "type": "number", "exclusiveMinimum": 0 },
+        "requester_id": { "type": "string", "minLength": 2 },
+        "payment_terms": { "type": "string", "enum": ["NET15", "NET30", "NET45", "NET60"] },
+        "three_way_match_ready": { "type": "boolean" },
+        "line_items": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["sku", "description", "quantity", "unit_price_usd"],
+            "properties": {
+              "sku": { "type": "string", "minLength": 1 },
+              "description": { "type": "string", "minLength": 1 },
+              "quantity": { "type": "integer", "minimum": 1 },
+              "unit_price_usd": { "type": "number", "exclusiveMinimum": 0 }
+            }
+          }
+        }
+      }
+    }
+  }
+}

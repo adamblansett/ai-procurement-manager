@@ -103,7 +103,7 @@ class RateLimitMiddleware:
             return
 
         path = str(scope.get("path", ""))
-        if path.startswith(f"{self.settings.api_v1_prefix}/health"):
+        if path == "/metrics" or path.startswith(f"{self.settings.api_v1_prefix}/health"):
             await self.app(scope, receive, send)
             return
 
@@ -198,6 +198,7 @@ class AuthEnforcementMiddleware:
             f"{prefix}/health",
             f"{prefix}/auth/login",
             f"{prefix}/auth/register",
+            "/metrics",
             "/docs",
             "/redoc",
             "/openapi.json",
