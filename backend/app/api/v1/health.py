@@ -6,7 +6,8 @@ from pydantic import BaseModel
 
 from app.core.config import Settings, get_settings
 from app.core.database import check_db_ready
-from app.core.observability import MetricsRegistry
+from app.core.governance import verify_audit_chain
+from app.core.telemetry import ProcurementTelemetry
 
 router = APIRouter(prefix="/health", tags=["health"])
 
@@ -27,6 +28,22 @@ def _resolve_settings(request: Request) -> Settings:
     return settings or get_settings()
 
 
+async def refresh_audit_chain_metric(request: Request, telemetry: ProcurementTelemetry) -> None:
+    """Refresh audit-chain health gauge from the database when available."""
+    session_factory = getattr(request.app.state, "session_factory", None)
+    if session_factory is None:
+        return
+    try:
+        async with session_factory() as db:
+            verification = await verify_audit_chain(db)
+        telemetry.set_audit_chain_health(
+            valid=bool(verification["valid"]),
+            total_entries=int(verification["total_entries"]),
+        )
+    except Exception:  # noqa: BLE001
+        return
+
+
 @router.get("", response_model=HealthResponse)
 @router.get("/live", response_model=HealthResponse)
 async def health_check(request: Request) -> HealthResponse:
@@ -36,7 +53,7 @@ async def health_check(request: Request) -> HealthResponse:
         status="ok",
         service=settings.app_slug,
         app_name=settings.app_name,
-        version="0.1.0",
+        version="1.1.0",
         environment=settings.app_env,
         llm_provider=settings.llm_default_provider,
         database="ok",
@@ -56,7 +73,7 @@ async def readiness_check(request: Request) -> HealthResponse:
         status="ok",
         service=settings.app_slug,
         app_name=settings.app_name,
-        version="0.1.0",
+        version="1.1.0",
         environment=settings.app_env,
         llm_provider=settings.llm_default_provider,
         database="ok",
@@ -66,8 +83,10 @@ async def readiness_check(request: Request) -> HealthResponse:
 
 @router.get("/metrics", response_class=PlainTextResponse)
 async def prometheus_metrics(request: Request) -> PlainTextResponse:
-    """Expose Prometheus-compatible HTTP request and latency metrics."""
-    metrics: MetricsRegistry | None = getattr(request.app.state, "metrics", None)
+    """Expose Prometheus-compatible HTTP, handoff, HITL gate, worker, and audit metrics."""
+    metrics: ProcurementTelemetry | None = getattr(request.app.state, "metrics", None)
+    if metrics is not None:
+        await refresh_audit_chain_metric(request, metrics)
     body = metrics.render_prometheus() if metrics is not None else ""
     return PlainTextResponse(body, media_type="text/plain; version=0.0.4; charset=utf-8")
 
@@ -76,7 +95,9 @@ async def prometheus_metrics(request: Request) -> PlainTextResponse:
 async def telemetry_summary(request: Request) -> dict[str, Any]:
     """Return JSON observability summary and runtime guardrail flags."""
     settings = _resolve_settings(request)
-    metrics: MetricsRegistry | None = getattr(request.app.state, "metrics", None)
+    metrics: ProcurementTelemetry | None = getattr(request.app.state, "metrics", None)
+    if metrics is not None:
+        await refresh_audit_chain_metric(request, metrics)
     summary = metrics.summary() if metrics is not None else {"total_requests": 0}
     return {
         **summary,

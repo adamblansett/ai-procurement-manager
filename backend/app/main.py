@@ -1,9 +1,11 @@
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import PlainTextResponse
 
+from app.api.v1.health import refresh_audit_chain_metric
 from app.api.v1.router import api_v1_router
 from app.core.config import Settings, get_settings, validate_production_security
 from app.core.database import create_engine_and_sessionmaker, init_db
@@ -14,8 +16,9 @@ from app.core.middleware import (
     RateLimitMiddleware,
     SecurityHeadersMiddleware,
 )
-from app.core.observability import MetricsRegistry
 from app.core.seed import seed_demo_data
+from app.core.telemetry import ProcurementTelemetry
+from app.handoffs.finance_po import FinancePOHandoffLedger
 
 
 def create_app(settings_override: Settings | None = None) -> FastAPI:
@@ -25,7 +28,8 @@ def create_app(settings_override: Settings | None = None) -> FastAPI:
 
     engine, session_factory = create_engine_and_sessionmaker(cfg.database_url)
     llm_router = LLMRouter(cfg)
-    metrics = MetricsRegistry()
+    metrics = ProcurementTelemetry()
+    handoff_ledger = FinancePOHandoffLedger()
 
     @asynccontextmanager
     async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
@@ -39,11 +43,11 @@ def create_app(settings_override: Settings | None = None) -> FastAPI:
 
     application = FastAPI(
         title=cfg.app_name,
-        version="0.1.0",
+        version="1.1.0",
         description=(
             "Open-source, self-hosted AI procurement and vendor management platform for "
-            "supplier contract comparison, pricing benchmarks, PO validation, and renewal "
-            "tracking."
+            "supplier contract comparison, pricing benchmarks, PO validation, renewal "
+            "tracking, and signed Phase 3 inter-agent finance handoffs."
         ),
         lifespan=lifespan,
     )
@@ -52,6 +56,7 @@ def create_app(settings_override: Settings | None = None) -> FastAPI:
     application.state.session_factory = session_factory
     application.state.llm_router = llm_router
     application.state.metrics = metrics
+    application.state.handoff_ledger = handoff_ledger
 
     application.add_middleware(AuthEnforcementMiddleware, settings=cfg)
     application.add_middleware(RateLimitMiddleware, settings=cfg)
@@ -65,6 +70,16 @@ def create_app(settings_override: Settings | None = None) -> FastAPI:
     application.add_middleware(SecurityHeadersMiddleware, settings=cfg)
     application.add_middleware(ObservabilityMiddleware, settings=cfg, metrics=metrics)
     application.include_router(api_v1_router, prefix=cfg.api_v1_prefix)
+
+    @application.get("/metrics", response_class=PlainTextResponse, tags=["telemetry"])
+    async def root_prometheus_metrics(request: Request) -> PlainTextResponse:
+        """Expose Prometheus metrics for HTTP, PO handoffs, HITL 409 gates, workers, and audit."""
+        telemetry: ProcurementTelemetry | None = getattr(request.app.state, "metrics", None)
+        if telemetry is not None:
+            await refresh_audit_chain_metric(request, telemetry)
+        body = telemetry.render_prometheus() if telemetry is not None else ""
+        return PlainTextResponse(body, media_type="text/plain; version=0.0.4; charset=utf-8")
+
     return application
 
 

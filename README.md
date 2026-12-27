@@ -1,8 +1,8 @@
 # AI Procurement & Vendor Manager
 
-> Open-source, self-hosted AI procurement and vendor management platform for supplier contract comparison, pricing benchmarks, PO validation, and renewal tracking.
+> Open-source, self-hosted AI procurement and vendor management platform for supplier contract comparison, pricing benchmarks, PO validation, renewal tracking, and signed Phase 3 inter-agent finance handoffs.
 
-**Roadmap Stage:** Phase 2 — Administrative, Quality & Specialized Additions · **Status:** Production-Hardened Full-Stack Platform
+**Version:** `v1.1.0` · **Roadmap Stage:** Phase 2/3 Production Hardening & Signed Inter-Agent Handoffs · **Status:** Production-Hardened Full-Stack Platform
 
 ## Core Capabilities
 
@@ -11,7 +11,9 @@
 - **Pricing Benchmarks (`backend/app/benchmarks/`):** Normalized SKU & SaaS seat historical rate store, bulk CSV import (`POST /api/v1/benchmarks/import-csv`), P25/median/P75 percentiles, quote variance & uplift analysis, and annual savings estimation.
 - **PO Validation (`backend/app/purchasing/`):** Automated quote-to-PO line-item reconciliation, arithmetic validation, cost-center budget headroom checks + CSV upsert (`POST /api/v1/purchasing/budgets/import-csv`), benchmark outlier flags, and tiered approval routing.
 - **Renewal Tracking & Alerts (`backend/app/renewals/`):** Notice-deadline urgency tracking, cross-module AI renegotiation brief synthesis, Markdown brief export, deduplicated threshold alert sweeps (`0/7/30/60/90` days with webhook dispatch), and HITL-gated outbound notice approval.
-- **Governance & Observability:** Local-first LLM router (`mock` / `ollama` / `gemini`) with deterministic cloud PII scrubbing (`LLM_REDACT_PII_FOR_CLOUD=true`), tamper-evident SHA-256 hash-chained `audit_logs` with CSV/signed-JSON export, Prometheus `/api/v1/health/metrics`, and optional OpenTelemetry tracing (`OTEL_ENABLED=true`).
+- **Celery Beat Scheduled Workers (`backend/app/workers/`):** Periodic background sweeps for 30/60/90-day vendor contract renewal alerts, budget-variance & pending PO approval SLA tracking, SKU benchmark staleness detection, and hourly SHA-256 audit-chain integrity verification — with inline/eager mode for offline tests and on-demand endpoints (`GET /api/v1/workers/schedules`, `POST /api/v1/workers/tasks/{task_key}/run`).
+- **Signed Phase 3 PO Handoff to `ai-finance-ops` (`backend/app/handoffs/`, `contracts/procurement_po_approved.v1.json`):** Canonical Draft 2020-12 JSON Schema event emission, timestamp-bound HMAC-SHA256 (`{timestamp}.{raw_body}`) signing (`X-Workforce-Timestamp`, `X-Workforce-Signature`), SSRF-safe async `httpx` delivery, idempotent `delivery_id`/`correlation_id` replay protection, HTTP `409 Conflict` HITL gating for high-value POs (`>= $10,000`), and offline dry-run preview (`POST /api/v1/handoffs/finance-po/dispatch`).
+- **Governance & Prometheus Telemetry (`backend/app/core/telemetry.py`):** Local-first LLM router (`mock` / `ollama` / `gemini`) with deterministic cloud PII scrubbing (`LLM_REDACT_PII_FOR_CLOUD=true`), tamper-evident SHA-256 hash-chained `audit_logs` with CSV/signed-JSON export, Prometheus `GET /metrics` (HTTP latency histograms, PO handoff counts, HITL 409 gate blocks, worker run metrics, and live audit-chain health gauge), and optional OpenTelemetry tracing (`OTEL_ENABLED=true`).
 
 ## Database Migrations (Alembic)
 
@@ -47,7 +49,7 @@ mypy app
 pytest -v
 ```
 
-### Frontend (Local Dev & Tests)
+### Frontend (Local Dev, Unit & Playwright E2E Tests)
 
 ```bash
 cd frontend
@@ -55,15 +57,18 @@ npm ci
 npm run dev
 ```
 
-Verify typecheck, unit tests, and production bundle:
+Verify typecheck, unit tests, production bundle, and Playwright E2E suite:
 
 ```bash
 npx tsc --noEmit
 npm run test
 npm run build
+npm run test:e2e
 ```
 
 ### Docker Compose
+
+Starts PostgreSQL (`pgvector`), Redis, FastAPI API, Celery worker, Celery Beat scheduler, and the Nginx frontend:
 
 ```bash
 docker compose up --build
@@ -71,6 +76,7 @@ docker compose up --build
 
 - Frontend UI: `http://localhost:3000`
 - Backend API & OpenAPI Docs: `http://localhost:8000/docs`
+- Prometheus Metrics: `http://localhost:8000/metrics`
 
 ---
 

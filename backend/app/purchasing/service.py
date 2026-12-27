@@ -20,7 +20,7 @@ def _determine_approver_role(total_amount: float, settings: Settings) -> str:
         return "vp_finance"
     if total_amount > settings.po_director_approval_threshold:
         return "finance_director"
-    if total_amount > settings.po_auto_approve_threshold:
+    if total_amount >= settings.po_auto_approve_threshold:
         return "finance_director"
     return "procurement_manager"
 
